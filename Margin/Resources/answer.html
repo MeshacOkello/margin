@@ -1,0 +1,152 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>
+:root{color-scheme:light dark;--t:#1d1c22;--m:#6d6a76;--a:#7340d9;--q:#f1ecfb}
+@media(prefers-color-scheme:dark){:root{--t:#ecebf0;--m:#a5a2ae;--a:#b493ff;--q:#2b2440}}
+body{font:16px/1.5 -apple-system,system-ui;color:var(--t);margin:0;padding:14px 18px 24px;-webkit-text-size-adjust:none;overflow-wrap:break-word}
+.q{background:var(--q);border-radius:14px;padding:9px 13px;margin:14px 0 10px;font-weight:500;white-space:pre-wrap}
+.q:first-child{margin-top:0}
+p{margin:0 0 .7em}ul,ol{margin:0 0 .7em;padding-left:1.35em}li{margin:.2em 0}
+code{font:.88em ui-monospace,Menlo;background:rgba(128,128,128,.16);border-radius:4px;padding:.08em .3em}
+pre{overflow-x:auto;background:rgba(128,128,128,.12);border-radius:8px;padding:10px}pre code{background:none;padding:0}
+h4{margin:1em 0 .35em;font-size:1em}
+.dm{overflow-x:auto;overflow-y:hidden;margin:.35em 0 .85em;padding:2px 0}
+math{font-size:1.08em}.note{color:var(--m);font-size:.82em;margin:.2em 0 .8em}
+.raw{color:var(--m)}.dots{color:var(--m)}
+.dots i{animation:b 1.2s infinite;font-style:normal}.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}
+@keyframes b{0%,80%,100%{opacity:.2}40%{opacity:1}}
+</style></head><body><div id="o"></div><script>
+/* ---------- TeX -> MathML (the subset lecture explanations use) ---------- */
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+function pairs(s){const o={},a=s.trim().split(/\s+/);for(let i=0;i<a.length;i+=2)o[a[i]]=a[i+1];return o}
+const I=pairs('alpha α beta β gamma γ delta δ epsilon ϵ varepsilon ε zeta ζ eta η theta θ vartheta ϑ iota ι kappa κ lambda λ mu μ nu ν xi ξ pi π varpi ϖ rho ρ sigma σ varsigma ς tau τ upsilon υ phi ϕ varphi φ chi χ psi ψ omega ω Gamma Γ Delta Δ Theta Θ Lambda Λ Xi Ξ Pi Π Sigma Σ Upsilon Υ Phi Φ Psi Ψ Omega Ω infty ∞ partial ∂ nabla ∇ ell ℓ hbar ℏ emptyset ∅ varnothing ∅ Re ℜ Im ℑ aleph ℵ forall ∀ exists ∃ ldots … dots … cdots ⋯ vdots ⋮ ddots ⋱ top ⊤ bot ⊥ prime ′');
+const O=pairs('cdot ⋅ times × div ÷ pm ± mp ∓ ast ∗ star ⋆ circ ∘ bullet ∙ le ≤ leq ≤ ge ≥ geq ≥ ne ≠ neq ≠ approx ≈ equiv ≡ sim ∼ simeq ≃ cong ≅ propto ∝ ll ≪ gg ≫ in ∈ notin ∉ ni ∋ subset ⊂ subseteq ⊆ supset ⊃ supseteq ⊇ cup ∪ cap ∩ setminus ∖ to → rightarrow → leftarrow ← gets ← leftrightarrow ↔ Rightarrow ⇒ Leftarrow ⇐ Leftrightarrow ⇔ implies ⟹ iff ⟺ longrightarrow ⟶ mapsto ↦ uparrow ↑ downarrow ↓ land ∧ wedge ∧ lor ∨ vee ∨ neg ¬ lnot ¬ oplus ⊕ otimes ⊗ odot ⊙ mid ∣ parallel ∥ perp ⊥ langle ⟨ rangle ⟩ lfloor ⌊ rfloor ⌋ lceil ⌈ rceil ⌉ lVert ‖ rVert ‖ lvert | rvert | Vert ‖ colon : therefore ∴ because ∵ triangleq ≜ models ⊨ vdash ⊢ { { } } | ‖');
+const B={sum:'∑',prod:'∏',int:'∫',iint:'∬',oint:'∮',bigcup:'⋃',bigcap:'⋂',bigoplus:'⨁',coprod:'∐'};
+const F='arg cos sin tan cot sec csc cosh sinh tanh log ln exp det dim ker deg gcd Pr arcsin arccos arctan hom'.split(' ');
+const L='lim max min sup inf limsup liminf argmax argmin'.split(' ');
+const A={hat:'^',widehat:'^',bar:'‾',overline:'‾',tilde:'~',widetilde:'~',vec:'→',dot:'˙',ddot:'¨',overrightarrow:'→'};
+const V={mathbf:'bold',boldsymbol:'bold',bm:'bold',mathbb:'double-struck',mathcal:'script',mathscr:'script',mathfrak:'fraktur',mathrm:'normal',mathsf:'sans-serif',mathit:'italic',text:'text',textbf:'text',textit:'text',textrm:'text',operatorname:'op',mathop:'op'};
+const BB={C:'ℂ',H:'ℍ',N:'ℕ',P:'ℙ',Q:'ℚ',R:'ℝ',Z:'ℤ'},SC={B:'ℬ',E:'ℰ',F:'ℱ',H:'ℋ',I:'ℐ',L:'ℒ',M:'ℳ',R:'ℛ'};
+function styled(c,v){const u=c.codePointAt(0),up=u>=65&&u<=90,lo=u>=97&&u<=122,dg=u>=48&&u<=57,f=x=>String.fromCodePoint(x);
+ if(v=='bold'){if(up)return f(0x1D400+u-65);if(lo)return f(0x1D41A+u-97);if(dg)return f(0x1D7CE+u-48)}
+ if(v=='double-struck'){if(BB[c])return BB[c];if(up)return f(0x1D538+u-65);if(c=='1')return f(0x1D7D9)}
+ if(v=='script'){if(SC[c])return SC[c];if(up)return f(0x1D49C+u-65)}
+ if(v=='fraktur'){if(up)return f(0x1D504+u-65);if(lo)return f(0x1D51E+u-97)}
+ if(v=='sans-serif'){if(up)return f(0x1D5A0+u-65);if(lo)return f(0x1D5BA+u-97)}
+ return c}
+function tex(src,display){
+ const T=src.match(/\\[a-zA-Z]+\*?|\\.|\s+|[^\\]/gu)||[];let i=0;
+ const sp=()=>{while(i<T.length&&/^\s+$/.test(T[i]))i++};
+ const peek=()=>{sp();return T[i]};
+ const raw=()=>{sp();if(T[i]!=='{')return T[i++]||'';i++;let d=1,s='';while(i<T.length){const t=T[i++];if(t==='{')d++;if(t==='}'&&--d===0)break;s+=t}return s};
+ const row=a=>a.length===1?a[0]:'<mrow>'+a.join('')+'</mrow>';
+ const mo=(c,x='')=>`<mo${x}>${esc(c)}</mo>`;
+ const plain=a=>a&&a.h!==undefined?a.h:a;
+ function arg(v){sp();if(i>=T.length)throw 0;if(T[i]==='{'){i++;const r=list(t=>t==='}',v);if(T[i]!=='}')throw 0;i++;return row(r)}return plain(atom(v))}
+ function delim(){sp();const t=T[i++];if(t===undefined)throw 0;if(t==='.')return '';if(t[0]==='\\')return O[t.slice(1)]||t.slice(1);return t}
+ function list(end,v){const out=[];while(i<T.length){sp();if(i>=T.length||end(T[i]))break;out.push(scripted(v))}return out}
+ function scripted(v){const base=atom(v),h=plain(base);let big=base.lim,sub,sup;
+  for(;;){const t=peek();
+   if(t==='_'&&sub===undefined){i++;sub=arg(v)}
+   else if(t==='^'&&(sup===undefined||/^<mo>′+<\/mo>$/.test(sup))){i++;const s=arg(v);sup=sup?`<mrow>${sup}${s}</mrow>`:s}
+   else if(t==="'"){i++;let p='′';while(peek()==="'"){i++;p+='′'}sup=sup?`<mrow>${sup}<mo>${p}</mo></mrow>`:`<mo>${p}</mo>`}
+   else if(t==='\\limits'||t==='\\nolimits'){i++;big=t==='\\limits'}
+   else break}
+  if(sub===undefined&&sup===undefined)return h;
+  const u=big&&display;
+  if(sub!==undefined&&sup!==undefined)return u?`<munderover>${h}${sub}${sup}</munderover>`:`<msubsup>${h}${sub}${sup}</msubsup>`;
+  if(sub!==undefined)return u?`<munder>${h}${sub}</munder>`:`<msub>${h}${sub}</msub>`;
+  return u?`<mover>${h}${sup}</mover>`:`<msup>${h}${sup}</msup>`}
+ function env(n,v){
+  if(/^array/.test(n))raw();
+  const rows=[[]],isEnd=t=>t==='&'||t==='\\\\'||t==='\\end';
+  for(;;){const cell=list(isEnd,v);rows[rows.length-1].push(cell.length?row(cell):'<mrow></mrow>');
+   const t=T[i++];if(t===undefined)throw 0;
+   if(t==='&')continue;
+   if(t==='\\\\'){sp();if(T[i]==='['){while(i<T.length&&T[i++]!==']');}rows.push([]);continue}
+   raw();break}
+  const tail=rows[rows.length-1];
+  if(rows.length>1&&tail.length===1&&tail[0]==='<mrow></mrow>')rows.pop();
+  const al=/align|split|gather|eqn/.test(n),left=n==='cases';
+  const body='<mtable'+(al||left?' displaystyle="true"':'')+'>'+rows.map(r=>'<mtr>'+r.map((c,k)=>`<mtd style="text-align:${al?(k%2?'left':'right'):left?'left':'center'};padding:.2em ${al?'.1em':'.4em'}">${c}</mtd>`).join('')+'</mtr>').join('')+'</mtable>';
+  const D={pmatrix:['(',')'],bmatrix:['[',']'],Bmatrix:['{','}'],vmatrix:['|','|'],Vmatrix:['‖','‖'],cases:['{','']}[n];
+  return D?`<mrow>${mo(D[0],' stretchy="true"')}${body}${D[1]?mo(D[1],' stretchy="true"'):''}</mrow>`:body}
+ function atom(v){sp();const t=T[i++];if(t===undefined)throw 0;
+  if(t==='{'){i--;return arg(v)}
+  if(t==='}'||t==='^'||t==='_'||t==='&')throw 0;
+  if(/\d/.test(t)){let s=t;while(i<T.length&&(/^\d$/.test(T[i])||(T[i]==='.'&&/^\d$/.test(T[i+1]||''))))s+=T[i++];return `<mn>${[...s].map(c=>styled(c,v)).join('')}</mn>`}
+  if(/^\p{L}$/u.test(t))return `<mi${v==='normal'?' mathvariant="normal"':''}>${styled(t,v)}</mi>`;
+  if(t[0]!=='\\'){if(t==='~')return '<mspace width=".33em"/>';return mo(t==='-'?'−':t==='*'?'∗':t,/[()\[\]|]/.test(t)?' stretchy="false"':'')}
+  const c=t.slice(1);
+  if(/^[,:;! >]$/.test(c)||c==='quad'||c==='qquad')return `<mspace width="${{',':'.17em',':':'.22em','>':'.22em',';':'.28em','!':'-.17em',' ':'.33em',quad:'1em',qquad:'2em'}[c]}"/>`;
+  if(/^[dtc]?frac$/.test(c)){const a=arg(v),b=arg(v);return `<mfrac>${a}${b}</mfrac>`}
+  if(/^[dt]?binom$/.test(c)){const a=arg(v),b=arg(v);return `<mrow>${mo('(')}<mfrac linethickness="0">${a}${b}</mfrac>${mo(')')}</mrow>`}
+  if(c==='sqrt'){if(peek()==='['){i++;const n=list(x=>x===']',v);i++;return `<mroot>${arg(v)}${row(n)}</mroot>`}return `<msqrt>${arg(v)}</msqrt>`}
+  if(c==='left'){const a=delim(),r=list(x=>x==='\\right',v);if(T[i++]!=='\\right')throw 0;const b=delim();return `<mrow>${a?mo(a,' stretchy="true" fence="true"'):''}${r.join('')}${b?mo(b,' stretchy="true" fence="true"'):''}</mrow>`}
+  if(/^[bB]igg?[lrm]?$/.test(c))return mo(delim(),' stretchy="false" style="font-size:1.3em"');
+  if(c==='middle')return mo(delim(),' stretchy="true"');
+  if(c==='begin')return env(raw().replace('*',''),v);
+  if(c==='underbrace'||c==='overbrace'){const k=c[0]==='u'?'under':'over',b=arg(v),inn=`<m${k}>${b}<mo stretchy="true">${k==='under'?'⏟':'⏞'}</mo></m${k}>`;
+   if(peek()===(k==='under'?'_':'^')){i++;return `<m${k}>${inn}${arg(v)}</m${k}>`}return inn}
+  if(c==='underset'||c==='overset'||c==='stackrel'){const s=arg(v),b=arg(v);return c==='underset'?`<munder>${b}${s}</munder>`:`<mover>${b}${s}</mover>`}
+  if(c==='substack')return '<mtable>'+raw().split('\\\\').map(x=>`<mtr><mtd style="padding:0">${inner(x)}</mtd></mtr>`).join('')+'</mtable>';
+  if(c==='boxed')return `<mrow style="border:1px solid;padding:.25em">${arg(v)}</mrow>`;
+  if(c==='color'||c==='textcolor'){raw();return c==='color'?'<mrow></mrow>':arg(v)}
+  if(c==='displaystyle'||c==='textstyle'||c==='scriptstyle')return '<mrow></mrow>';
+  if(c==='not')return plain(atom(v)).replace(/<\/mo>/,'̸</mo>');
+  if(A[c])return `<mover accent="true">${arg(v)}<mo stretchy="${/wide|over/.test(c)}">${A[c]}</mo></mover>`;
+  if(c==='underline')return `<munder>${arg(v)}<mo>_</mo></munder>`;
+  if(V[c]){const k=V[c];
+   if(k==='text')return `<mtext>${esc(raw().replace(/^\s|\s$/g,' ').replace(/\\([%&$#_])/g,'$1'))}</mtext>`;
+   if(k==='op'){const s=raw().replace(/\\[,; ]/g,' ').replace(/[*]/g,'');return {h:`<mi mathvariant="normal">${esc(s)}</mi>`,lim:/max|min|sup|inf|lim/.test(s)}}
+   if(k==='normal'){const s=raw();return /^[\w ]+$/.test(s)?`<mi mathvariant="normal">${esc(s)}</mi>`:`<mrow>${inner(s)}</mrow>`}
+   return arg(k)}
+  if(B[c])return {h:mo(B[c],' largeop="true"'),lim:!/int/.test(c)};
+  if(F.includes(c))return `<mi mathvariant="normal">${c}</mi>`;
+  if(L.includes(c))return {h:`<mi mathvariant="normal">${c.replace(/^arg/,'arg ')}</mi>`,lim:true};
+  if(I[c])return `<mi>${I[c]}</mi>`;
+  if(O[c])return mo(O[c],/[⟨⟩⌊⌋⌈⌉‖{}|]/.test(O[c])?' stretchy="false"':'');
+  if(/^[%&$#_]$/.test(c))return mo(c);
+  if(c==='nonumber'||c==='notag'||c==='\\')return '<mspace/>';
+  if(c==='tag'||c==='label'){raw();return '<mspace/>'}
+  throw 0}
+ function inner(s){const m=tex(s,false).match(/^<math[^>]*>([\s\S]*)<\/math>$/);if(!m)throw 0;return m[1]}
+ try{const r=list(()=>false);return `<math${display?' display="block"':''}><mrow>${r.join('')}</mrow></math>`}
+ catch(e){return `<code class="raw">${esc(src.trim())}</code>`}
+}
+/* ---------- small Markdown ---------- */
+function md(s){
+ const keep=[],hold=h=>'\u0001'+(keep.push(h)-1)+'\u0002';
+ s=s.replace(/[\u0001\u0002]/g,'');
+ s=s.replace(/```[^\n]*\n([\s\S]*?)(```|$)/g,(_,c)=>'\n\n'+hold('<pre><code>'+esc(c)+'</code></pre>')+'\n\n');
+ s=s.replace(/`([^`\n]+)`/g,(_,c)=>hold('<code>'+esc(c)+'</code>'));
+ s=s.replace(/\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]/g,(_,a,b)=>'\n\n'+hold('<div class="dm">'+tex(a||b,true)+'</div>')+'\n\n');
+ s=s.replace(/\\\(([\s\S]+?)\\\)/g,(_,a)=>hold(tex(a,false)));
+ s=s.replace(/\\\$/g,()=>hold('$'));
+ s=s.replace(/\$(?!\s)([^$\n]*?[^$\s\\])\$(?!\d)/g,(_,a)=>hold(tex(a,false)));
+ const inl=x=>esc(x).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[^*\w])\*([^*\n]+)\*/g,'$1<i>$2</i>');
+ let out='';
+ for(const blk of s.split(/\n{2,}/)){
+  const b=blk.trim();if(!b)continue;
+  if(/^\u0001\d+\u0002$/.test(b)){out+=/^<(div|pre)/.test(keep[+b.slice(1,-1)])?b:'<p>'+b+'</p>';continue}
+  let mode='',para=[];
+  const flush=()=>{if(para.length){out+='<p>'+para.map(inl).join('<br>')+'</p>';para=[]}},shut=()=>{if(mode){out+=`</${mode}>`;mode=''}};
+  for(const ln of b.split('\n')){let m;
+   if(m=ln.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)/)){flush();const k=m[1]?'ul':'ol';if(mode!==k){shut();out+=k==='ol'?`<ol start="${+m[2]}">`:'<ul>';mode=k}out+='<li>'+inl(m[3])+'</li>'}
+   else if(m=ln.match(/^#{1,6}\s+(.*)/)){flush();shut();out+='<h4>'+inl(m[1])+'</h4>'}
+   else if(mode&&/^\s+\S/.test(ln))out=out.replace(/<\/li>$/,' '+inl(ln.trim())+'</li>');
+   else{shut();para.push(ln)}}
+  flush();shut()}
+ for(let n=0;n<4&&/\u0001/.test(out);n++)out=out.replace(/\u0001(\d+)\u0002/g,(_,n)=>keep[+n]);
+ return out}
+let last=0;
+function render(turns){
+ const o=document.getElementById('o'),e=document.scrollingElement;
+ const pinned=e.scrollHeight-e.scrollTop-e.clientHeight<60;
+ o.innerHTML=turns.map(t=>(t.q?`<div class="q">${esc(t.q)}</div>`:'')+md(t.a)+(t.busy&&!t.a?'<p class="dots"><i>●</i> <i>●</i> <i>●</i></p>':'')+(t.note?`<p class="note">${esc(t.note)}</p>`:'')).join('');
+ const q=o.querySelectorAll('.q'),n=turns.length;
+ if(n!==last){if(n>1&&q[n-1])e.scrollTop=q[n-1].offsetTop-10;last=n}
+ else if(pinned&&n&&q[n-1]&&turns[n-1].busy)e.scrollTop=Math.min(e.scrollHeight,Math.max(0,q[n-1].offsetTop-10,e.scrollTop));
+}
+</script></body></html>
