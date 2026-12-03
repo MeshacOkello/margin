@@ -15,7 +15,7 @@ struct SavedThread: Codable, Identifiable {
     var created: Date
     var regions: [Region]
     var turns: [Turn]
-    /// The API messages as JSON, with image bytes replaced by an index into `regions`.
+    /// The API steps as JSON, with image bytes replaced by an index into `regions`.
     var history: Data
 
     var page: Int { regions[0].lasso.page }
@@ -26,30 +26,47 @@ struct SavedThread: Codable, Identifiable {
     static func pack(_ history: [[String: Any]], regions: [Region]) -> Data {
         var index: [String: Int] = [:]
         for (i, r) in regions.enumerated() { index[r.png.base64EncodedString()] = i }
-        let out = mapImages(history) { src in
-            guard let d = src["data"] as? String, let i = index[d] else { return src }
-            return ["region": i]
+        let out = mapImages(history) { b in
+            guard let d = b["data"] as? String, let i = index[d] else { return b }
+            var b = b
+            b["data"] = nil
+            b["region"] = i
+            return b
         }
         return (try? JSONSerialization.data(withJSONObject: out)) ?? Data("[]".utf8)
     }
     static func unpack(_ data: Data, regions: [Region]) -> [[String: Any]] {
         let raw = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] ?? []
-        return mapImages(raw) { src in
-            guard let i = src["region"] as? Int, regions.indices.contains(i) else { return src }
-            return ["type": "base64", "media_type": "image/png", "data": regions[i].png.base64EncodedString()]
+        return mapImages(raw.compactMap(fromMessage)) { b in
+            guard let i = b["region"] as? Int, regions.indices.contains(i) else { return b }
+            var b = b
+            b["region"] = nil
+            b["data"] = regions[i].png.base64EncodedString()
+            return b
         }
     }
-    private static func mapImages(_ msgs: [[String: Any]], _ f: ([String: Any]) -> [String: Any]) -> [[String: Any]] {
-        msgs.map { m in
-            guard let blocks = m["content"] as? [[String: Any]] else { return m }
-            var m = m
-            m["content"] = blocks.map { b -> [String: Any] in
-                guard b["type"] as? String == "image", let s = b["source"] as? [String: Any] else { return b }
-                var b = b
-                b["source"] = f(s)
-                return b
+    /// Threads saved before the app moved to Gemini hold role/content messages. Their questions, pictures and answers carry
+    /// over; the other model's private thinking can't.
+    private static func fromMessage(_ m: [String: Any]) -> [String: Any]? {
+        guard let role = m["role"] as? String else { return m }
+        let blocks = m["content"] as? [[String: Any]] ?? [["type": "text", "text": m["content"] as? String ?? ""]]
+        let content: [[String: Any]] = blocks.compactMap { b in
+            switch b["type"] as? String {
+            case "text": return ["type": "text", "text": b["text"] as? String ?? ""]
+            case "image":
+                guard let i = (b["source"] as? [String: Any])?["region"] as? Int else { return nil }
+                return ["type": "image", "mime_type": "image/png", "resolution": "ultra_high", "region": i]
+            default: return nil
             }
-            return m
+        }
+        return content.isEmpty ? nil : ["type": role == "user" ? "user_input" : "model_output", "content": content]
+    }
+    private static func mapImages(_ steps: [[String: Any]], _ f: ([String: Any]) -> [String: Any]) -> [[String: Any]] {
+        steps.map { s in
+            guard let blocks = s["content"] as? [[String: Any]] else { return s }
+            var s = s
+            s["content"] = blocks.map { $0["type"] as? String == "image" ? f($0) : $0 }
+            return s
         }
     }
 }

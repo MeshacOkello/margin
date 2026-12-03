@@ -361,7 +361,7 @@ final class EditingTests: Base {
 
 final class StubProtocol: URLProtocol {
     nonisolated(unsafe) static var replies: [(code: Int, body: String)] = []
-    nonisolated(unsafe) static var requests: [(headers: [String: String], json: [String: Any])] = []
+    nonisolated(unsafe) static var requests: [(url: String, headers: [String: String], json: [String: Any])] = []
     override class func canInit(with r: URLRequest) -> Bool { true }
     override class func canonicalRequest(for r: URLRequest) -> URLRequest { r }
     override func startLoading() {
@@ -373,7 +373,7 @@ final class StubProtocol: URLProtocol {
             s.close()
         }
         let j = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
-        Self.requests.append((request.allHTTPHeaderFields ?? [:], j))
+        Self.requests.append((request.url!.absoluteString, request.allHTTPHeaderFields ?? [:], j))
         let r = Self.replies.isEmpty ? (500, "") : Self.replies.removeFirst()
         client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: r.0, httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: Data(r.1.utf8))
@@ -384,21 +384,28 @@ final class StubProtocol: URLProtocol {
 
 @MainActor
 class ConversationBase: Base {
-    func sse(_ text: String, stop: String = "end_turn", complete: Bool = true) -> String {
+    func sse(_ text: String, status: String = "completed", complete: Bool = true) -> String {
         var ev: [[String: Any]] = [
-            ["type": "content_block_start", "index": 0, "content_block": ["type": "thinking", "thinking": "", "signature": ""]],
-            ["type": "content_block_delta", "index": 0, "delta": ["type": "signature_delta", "signature": "SIG"]],
-            ["type": "content_block_start", "index": 1, "content_block": ["type": "text", "text": ""]],
-            ["type": "content_block_delta", "index": 1, "delta": ["type": "text_delta", "text": text]],
+            ["event_type": "interaction.created", "interaction": ["status": "in_progress"]],
+            ["event_type": "step.start", "index": 0, "step": ["type": "thought"]],
+            ["event_type": "step.delta", "index": 0, "delta": ["type": "thought_signature", "signature": "SIG"]],
+            ["event_type": "step.stop", "index": 0],
+            ["event_type": "something.new"],
+            ["event_type": "step.start", "index": 1, "step": ["type": "model_output"]],
+            ["event_type": "step.delta", "index": 1, "delta": ["type": "text", "text": String(text.prefix(2))]],
+            ["event_type": "step.delta", "index": 1, "delta": ["type": "text", "text": String(text.dropFirst(2))]],
         ]
-        if complete { ev += [["type": "message_delta", "delta": ["stop_reason": stop]], ["type": "message_stop"]] }
-        return ev.map { "data: " + String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! + "\n\n" }.joined()
+        if complete { ev += [["event_type": "step.stop", "index": 1], ["event_type": "interaction.completed", "interaction": ["status": status]]] }
+        return lines(ev) + (complete ? "event: done\ndata: [DONE]\n\n" : "")
+    }
+    func lines(_ ev: [[String: Any]]) -> String {
+        ev.map { "event: \($0["event_type"]!)\ndata: " + String(data: try! JSONSerialization.data(withJSONObject: $0), encoding: .utf8)! + "\n\n" }.joined()
     }
     func stub(_ s: AskSession, _ replies: [(Int, String)]) {
         StubProtocol.replies = replies; StubProtocol.requests = []
         let cfg = URLSessionConfiguration.ephemeral
         cfg.protocolClasses = [StubProtocol.self]
-        s.makeClient = { ClaudeClient(apiKey: "test", session: URLSession(configuration: cfg)) }
+        s.makeClient = { GeminiClient(apiKey: "test", session: URLSession(configuration: cfg)) }
     }
     func session(_ replies: [(Int, String)]) -> AskSession {
         let l = box(CGRect(x: 10, y: 10, width: 100, height: 50))
@@ -418,17 +425,22 @@ final class ConversationTests: ConversationBase {
         s.send("And then?"); await settle(s)
         XCTAssertEqual(s.turns.map(\.answer), ["First", "Second"])
         let a = StubProtocol.requests[0], b = StubProtocol.requests[1]
-        XCTAssertEqual(a.json["model"] as? String, "claude-opus-5-5")
-        for k in ["temperature", "top_p", "top_k"] { XCTAssertNil(a.json[k]) }
-        XCTAssertEqual(a.headers["x-api-key"], "test")
-        let m = b.json["messages"] as! [[String: Any]]
-        XCTAssertEqual(m.map { $0["role"] as? String }, ["user", "assistant", "user"])
-        let first = (a.json["messages"] as! [[String: Any]])[0]
+        XCTAssertEqual(a.url, "https://generativelanguage.googleapis.com/v1beta/interactions?alt=sse")
+        XCTAssertEqual(a.json["model"] as? String, "gemini-3.8-flash")
+        XCTAssertEqual(a.json["store"] as? Bool, false)
+        XCTAssertEqual(a.json["stream"] as? Bool, true)
+        XCTAssertEqual((a.json["generation_config"] as? [String: Any])?["thinking_level"] as? String, "medium")
+        for k in ["temperature", "top_p", "top_k", "previous_interaction_id"] { XCTAssertNil(a.json[k]); XCTAssertNil((a.json["generation_config"] as! [String: Any])[k]) }
+        XCTAssertEqual(a.headers["x-goog-api-key"], "test")
+        let m = b.json["input"] as! [[String: Any]]
+        XCTAssertEqual(m.map { $0["type"] as? String }, ["user_input", "thought", "model_output", "user_input"])
+        let first = (a.json["input"] as! [[String: Any]])[0]
         XCTAssertEqual(first as NSDictionary, m[0] as NSDictionary, "identical image and question, so follow-ups stay on the same selection")
-        let img = (first["content"] as! [[String: Any]])[0]["source"] as! [String: Any]
+        let img = (first["content"] as! [[String: Any]])[0]
+        XCTAssertEqual(img["mime_type"] as? String, "image/png")
         XCTAssertEqual(Data(base64Encoded: img["data"] as! String), s.regions[0].png)
-        let think = (m[1]["content"] as! [[String: Any]])[0]
-        XCTAssertEqual(think["signature"] as? String, "SIG", "thinking is replayed unchanged")
+        XCTAssertEqual(m[1]["signature"] as? String, "SIG", "the thought is replayed unchanged")
+        XCTAssertEqual((m[2]["content"] as! [[String: Any]]) as NSArray, [["type": "text", "text": "First"]] as NSArray)
         // Nothing from the page but the image and the question.
         XCTAssertEqual((first["content"] as! [[String: Any]]).count, 2)
     }
@@ -440,15 +452,28 @@ final class ConversationTests: ConversationBase {
         s.retry(); await settle(s)
         XCTAssertNil(s.error)
         XCTAssertEqual(s.turns.last?.answer, "Whole")
-        XCTAssertEqual((StubProtocol.requests[1].json["messages"] as! [[String: Any]]).count, 1)
+        XCTAssertEqual((StubProtocol.requests[1].json["input"] as! [[String: Any]]).count, 1)
     }
 
+    /// The exact body Google's live service returned for a made-up key, then the shape its docs describe.
     func testBadKeyAsksForANewOneAndKeepsTheQuestion() async {
-        let s = session([(401, #"{"error":{"message":"nope"}}"#), (200, sse("OK"))])
+        for bad in [(400, #"{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID","domain":"googleapis.com"}]}}"#),
+                    (401, #"{"error":{"code":"authentication","message":"nope"}}"#),
+                    (403, #"{"error":{"code":403,"message":"Permission denied on the service.","status":"PERMISSION_DENIED"}}"#)] {
+            let s = session([bad, (200, sse("Okay"))])
+            s.needsKey = false
+            s.send("Q"); await settle(s)
+            XCTAssertTrue(s.needsKey, "\(bad)"); XCTAssertTrue(s.turns.isEmpty); XCTAssertTrue(s.canRetry)
+            s.retry(); await settle(s)
+            XCTAssertEqual(s.turns.map(\.answer), ["Okay"])
+        }
+    }
+    func testAnOrdinaryBadRequestIsNotBlamedOnTheKey() async {
+        let s = session([(400, #"{"error":{"code":"invalid_request","message":"bad field"}}"#)])
+        s.needsKey = false
         s.send("Q"); await settle(s)
-        XCTAssertTrue(s.needsKey); XCTAssertTrue(s.turns.isEmpty); XCTAssertTrue(s.canRetry)
-        s.retry(); await settle(s)
-        XCTAssertEqual(s.turns.map(\.answer), ["OK"])
+        XCTAssertFalse(s.needsKey)
+        if case .api(400, "bad field")? = s.error {} else { XCTFail("\(String(describing: s.error))") }
     }
 
     func testNoKeyNeverSendsAnything() {
@@ -459,18 +484,36 @@ final class ConversationTests: ConversationBase {
     }
 
     func testRateLimitAndRefusal() async {
-        let s = session([(429, "{}"), (200, sse("partial", stop: "refusal"))])
+        let blocked = lines([["event_type": "step.start", "index": 0, "step": ["type": "model_output"]],
+                             ["event_type": "step.delta", "index": 0, "delta": ["type": "text", "text": "partial"]],
+                             ["event_type": "error", "error": ["code": "prohibited_content", "message": "blocked"]]])
+        let s = session([(429, #"{"error":{"code":"quota_exceeded","message":"m"}}"#), (200, blocked)])
         s.send("Q"); await settle(s)
-        if case .busy(429)? = s.error {} else { XCTFail("\(String(describing: s.error))") }
+        if case .busy(429, _)? = s.error {} else { XCTFail("\(String(describing: s.error))") }
         s.retry(); await settle(s)
         if case .refused? = s.error {} else { XCTFail("\(String(describing: s.error))") }
         XCTAssertTrue(s.turns.isEmpty, "a declined answer's partial text is not kept")
     }
-
-    func testThinkingBeforeAFallbackIsDroppedOnReplay() {
-        var a = StreamAccumulator()
-        for (i, t) in ["thinking", "fallback", "thinking", "text"].enumerated() { _ = a.consume(["type": "content_block_start", "index": i, "content_block": ["type": t]]) }
-        XCTAssertEqual(a.replayable.map { $0["type"] as? String }, ["fallback", "thinking", "text"])
+    func testOtherEndings() async {
+        let s = session([(200, sse("Long", status: "incomplete")), (200, sse("Half", status: "failed")), (200, sse("")),
+                         (200, lines([["event_type": "error", "error": ["code": "gateway_timeout", "message": "m"]]]))])
+        s.send("a"); await settle(s)
+        XCTAssertNil(s.error); XCTAssertEqual(s.turns[0].note, "The answer reached its length limit.")
+        s.send("b"); await settle(s)
+        if case .api? = s.error {} else { XCTFail("\(String(describing: s.error))") }
+        s.send("c"); await settle(s)
+        if case .empty? = s.error {} else { XCTFail("\(String(describing: s.error))") }
+        s.send("d"); await settle(s)
+        if case .busy(503, _)? = s.error {} else { XCTFail("\(String(describing: s.error))") }
+        XCTAssertEqual((StubProtocol.requests[3].json["input"] as! [[String: Any]]).count, 4, "only the first exchange was kept")
+    }
+    func testOversizedConversationIsNeverSent() async {
+        let l = box(CGRect(x: 10, y: 10, width: 100, height: 50))
+        let s = AskSession(Region(lasso: l, png: Data(count: 16_000_000)))
+        stub(s, [])
+        s.send("Q"); await settle(s)
+        if case .tooLarge? = s.error {} else { XCTFail("\(String(describing: s.error))") }
+        XCTAssertTrue(StubProtocol.requests.isEmpty)
     }
 }
 

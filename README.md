@@ -10,9 +10,11 @@ Your iPad: connect it, select the Margin target, open Signing & Capabilities, ch
 
 ## Turn on Ask AI
 
-Circle something and tap Ask AI. The panel asks for an Anthropic API key once and keeps it in the iPad's Keychain. Nothing is sent before that. Usage is billed to that key's account. The panel's "…" menu changes or removes it.
+Circle something and tap Ask AI. The panel asks for a Gemini API key once ([create one here](https://aistudio.google.com/apikey)) and keeps it in the iPad's Keychain. Answers come from Google's `gemini-3.8-flash` through the Interactions API. Nothing is sent before that. Usage is billed to that key's account. The panel's "…" menu changes or removes it.
 
 Each question sends the circled image, your question, earlier turns of that conversation, and the tutor instructions. The rest of the PDF is never sent. Tap the thumbnail in the panel to see the exact image.
+
+Requests set `store: false`, so Google doesn't keep the conversation for later retrieval. [Google's terms](https://aistudio.google.com/docs/terms) still apply: with an unpaid key, Google may use what you send to improve its products and people may review it; with a billed project it doesn't use it that way, but logs it for a limited time for abuse checks. The terms require users to be 18 or older, and people in the EEA, UK or Switzerland may only be offered an app that uses the paid service.
 
 ## What it does
 
@@ -36,7 +38,7 @@ One lasso stays on one page. Search doesn't read handwriting or scanned pages. T
 |---|---|
 | `Margin/Canvas` | Page view, ink input, lasso, selection bar |
 | `Margin/Rendering` | One page renderer for screen, capture and export; the lasso capture; search |
-| `Margin/Ask` | Claude client and conversation |
+| `Margin/Ask` | Gemini client and conversation |
 | `Margin/Model` | Ink, notebook storage, saved answers, cards |
 | `Margin/UI` | Library, editor, Ask panel, study views |
 | `Tools/stub_server.py` | Local stand-in for the API, used for testing. Not an AI |

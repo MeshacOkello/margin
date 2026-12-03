@@ -19,13 +19,13 @@ final class AskSession: ObservableObject, Identifiable {
     var onCommit: ((SavedThread) -> Void)?
     @Published private(set) var turns: [Turn] = []
     @Published private(set) var streaming = false
-    @Published private(set) var error: ClaudeClient.Failure?
+    @Published private(set) var error: GeminiClient.Failure?
     @Published var needsKey = AskSettings.key == nil
 
     private var history: [[String: Any]] = []
     private var task: Task<Void, Never>?
     private var unanswered: String?
-    var makeClient: () -> ClaudeClient? = { AskSettings.client() }
+    var makeClient: () -> GeminiClient? = { AskSettings.client() }
 
     init(_ region: Region) {
         id = UUID()
@@ -72,30 +72,28 @@ final class AskSession: ObservableObject, Identifiable {
         let sending = pending
         turns.append(Turn(question: q, region: sending.last?.id ?? turns.last?.region))
         let at = turns.count - 1
-        let messages = history + [ClaudeClient.userMessage(pngs: sending.map(\.png), question: q)]
+        let steps = history + [GeminiClient.userStep(pngs: sending.map(\.png), question: q)]
         streaming = true
         task = Task { [weak self] in
             do {
-                for try await ev in client.stream(messages: messages) {
+                for try await ev in client.stream(steps: steps) {
                     guard let self, !Task.isCancelled else { return }
                     switch ev {
                     case .text(let t): self.turns[at].answer += t
-                    case .done(let content, let stop):
+                    case .done(let reply, let truncated):
                         // Committed only when complete, so a failed turn never corrupts the next one.
-                        if content.contains(where: { $0["type"] as? String == "text" }) {
-                            self.history = messages + [["role": "assistant", "content": content]]
-                            self.pending.removeAll { p in sending.contains { $0.id == p.id } }
-                        }
-                        if stop == "max_tokens" { self.turns[at].note = "The answer reached its length limit." }
+                        self.history = steps + reply
+                        self.pending.removeAll { p in sending.contains { $0.id == p.id } }
+                        if truncated { self.turns[at].note = "The answer reached its length limit." }
                         self.streaming = false
-                        if !self.history.isEmpty { self.onCommit?(self.snapshot()) }
+                        self.onCommit?(self.snapshot())
                     }
                 }
             } catch is CancellationError {
             } catch {
                 guard let self else { return }
                 self.streaming = false
-                let f = error as? ClaudeClient.Failure ?? .network(error.localizedDescription)
+                let f = error as? GeminiClient.Failure ?? .network(error.localizedDescription)
                 var refused = false
                 if case .refused = f { refused = true } // a declined answer's partial text is not kept
                 if self.turns[at].answer.isEmpty || refused { self.turns.remove(at: at); self.unanswered = q }
@@ -124,7 +122,9 @@ final class AskSession: ObservableObject, Identifiable {
 }
 
 enum AskSettings {
-    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.margin.notes.anthropic", kSecAttrAccount as String: "api-key"]
+    /// Where a key for the previous provider was kept. Never read; cleared when a key is saved or removed.
+    private static let old: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.margin.notes.anthropic", kSecAttrAccount as String: "api-key"]
+    private static let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.margin.notes.gemini", kSecAttrAccount as String: "api-key"]
 
     /// Stored in the device Keychain only.
     static var key: String? {
@@ -139,6 +139,7 @@ enum AskSettings {
         }
         set {
             SecItemDelete(query as CFDictionary)
+            SecItemDelete(old as CFDictionary)
             let k = newValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !k.isEmpty else { return }
             var q = query
@@ -148,9 +149,9 @@ enum AskSettings {
         }
     }
 
-    static func client() -> ClaudeClient? {
+    static func client() -> GeminiClient? {
         guard let key else { return nil }
-        var c = ClaudeClient(apiKey: key)
+        var c = GeminiClient(apiKey: key)
         #if DEBUG
         // Lets verification point the app at a local stub that records exactly what was sent.
         if let u = ProcessInfo.processInfo.environment["MARGIN_TEST_BASE_URL"].flatMap(URL.init) { c.baseURL = u }

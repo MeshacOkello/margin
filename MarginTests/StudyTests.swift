@@ -32,19 +32,31 @@ final class StudyTests: ConversationBase {
         let r = AskSession(t)
         stub(r, [(200, sse("Third"))])
         r.send("And?"); await settle(r)
-        let m = StubProtocol.requests[0].json["messages"] as! [[String: Any]]
-        XCTAssertEqual(m.count, 5)
-        let img = ((m[0]["content"] as! [[String: Any]])[0]["source"] as! [String: Any])["data"] as! String
+        let m = StubProtocol.requests[0].json["input"] as! [[String: Any]]
+        XCTAssertEqual(m.count, 7)
+        let img = (m[0]["content"] as! [[String: Any]])[0]["data"] as! String
         XCTAssertEqual(Data(base64Encoded: img), s.regions[0].png)
-        XCTAssertEqual((m[1]["content"] as! [[String: Any]])[0]["signature"] as? String, "SIG")
+        XCTAssertEqual(m[1]["signature"] as? String, "SIG")
     }
 
     func testImagesAreStoredOnceNotTwice() {
         let r = region()
-        let packed = SavedThread.pack([ClaudeClient.userMessage(pngs: [r.png], question: "q")], regions: [r])
+        let packed = SavedThread.pack([GeminiClient.userStep(pngs: [r.png], question: "q")], regions: [r])
         XCTAssertLessThan(packed.count, 300)
         let back = SavedThread.unpack(packed, regions: [r])
-        XCTAssertEqual(back[0] as NSDictionary, ClaudeClient.userMessage(pngs: [r.png], question: "q") as NSDictionary)
+        XCTAssertEqual(back[0] as NSDictionary, GeminiClient.userStep(pngs: [r.png], question: "q") as NSDictionary)
+    }
+
+    func testThreadsSavedForThePreviousProviderStillContinue() {
+        let r = region()
+        let old: [[String: Any]] = [
+            ["role": "user", "content": [["type": "image", "source": ["region": 0]], ["type": "text", "text": "Why?"]]],
+            ["role": "assistant", "content": [["type": "thinking", "thinking": "", "signature": "X"], ["type": "text", "text": "Because"]]],
+            ["role": "user", "content": "More?"], ["role": "assistant", "content": [["type": "text", "text": "Sure"]]]]
+        let back = SavedThread.unpack(try! JSONSerialization.data(withJSONObject: old), regions: [r])
+        let want: [[String: Any]] = [GeminiClient.userStep(pngs: [r.png], question: "Why?"), ["type": "model_output", "content": [["type": "text", "text": "Because"]]],
+                                     GeminiClient.userStep(pngs: [], question: "More?"), ["type": "model_output", "content": [["type": "text", "text": "Sure"]]]]
+        XCTAssertEqual(back as NSArray, want as NSArray)
     }
 
     func testFailedOrStoppedAnswersAreNotSaved() async {
@@ -91,14 +103,14 @@ final class StudyTests: ConversationBase {
         XCTAssertTrue(s.pending.isEmpty)
         s.send("three"); await settle(s)
         func images(_ i: Int) -> [Int] {
-            (StubProtocol.requests[i].json["messages"] as! [[String: Any]]).map { (($0["content"] as? [[String: Any]]) ?? []).filter { $0["type"] as? String == "image" }.count }
+            (StubProtocol.requests[i].json["input"] as! [[String: Any]]).map { (($0["content"] as? [[String: Any]]) ?? []).filter { $0["type"] as? String == "image" }.count }
         }
         XCTAssertEqual(images(0), [1])
-        XCTAssertEqual(images(1), [1, 0, 1])
-        XCTAssertEqual(images(2), [1, 0, 1, 0, 0])
+        XCTAssertEqual(images(1), [1, 0, 0, 1])
+        XCTAssertEqual(images(2), [1, 0, 0, 1, 0, 0, 0])
         XCTAssertEqual(s.lassos, [a.lasso, b.lasso], "both outlines stay on the page")
-        let sent = (StubProtocol.requests[1].json["messages"] as! [[String: Any]]).flatMap { ($0["content"] as? [[String: Any]]) ?? [] }
-            .compactMap { ($0["source"] as? [String: Any])?["data"] as? String }
+        let sent = (StubProtocol.requests[1].json["input"] as! [[String: Any]]).flatMap { ($0["content"] as? [[String: Any]]) ?? [] }
+            .compactMap { $0["data"] as? String }
         XCTAssertNotEqual(a.png, b.png)
         XCTAssertEqual(sent, [a.png.base64EncodedString(), b.png.base64EncodedString()], "each message carries its own picture")
         XCTAssertEqual(s.turns.map(\.region), [a.id, b.id, b.id], "a card shows the region its question was about")

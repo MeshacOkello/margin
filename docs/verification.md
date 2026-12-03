@@ -1,8 +1,8 @@
 # Verification
 
-iPad Pro 11-inch (M5) simulator with a real 38-page lecture PDF. 47 automated tests pass. The Release build for iPad hardware succeeds (unsigned). The test-only key and server overrides are absent from that binary.
+iPad Pro 11-inch (M5) simulator with a real 38-page lecture PDF. 50 automated tests pass. The Release build for iPad hardware succeeds (unsigned). The test-only key and server overrides are absent from that binary.
 
-**Answers came from a local stand-in, not from Claude** (`Tools/stub_server.py`), which records what the app sends. No API key was available. **No physical iPad or Apple Pencil was used**; strokes and lassos were injected touches.
+**Answers came from a local stand-in, not from Gemini** (`Tools/stub_server.py`), which records what the app sends. No API key was available. **No physical iPad or Apple Pencil was used**; strokes and lassos were injected touches.
 
 | Check | Result |
 |---|---|
@@ -25,6 +25,16 @@ iPad Pro 11-inch (M5) simulator with a real 38-page lecture PDF. 47 automated te
 Problems found and fixed while verifying: a crash on undo, the keyboard covering the selection or search field, a selection wider than the remaining canvas, a card showing the wrong region's picture, and a test server that recorded the first image's hash for every image. That last one was rechecked with the corrected server. The earlier results above involve single-image conversations, so it did not affect them.
 
 One pinch made quickly was ignored once, and later pinches worked. The cause was not found.
+
+## Gemini
+
+The app was first checked with a different provider's request format. After the switch to `gemini-3.8-flash`, these were rerun:
+
+- Explain this and a follow-up in the simulator. The image was byte-identical to the one sent before the switch, and the thought signature went back unchanged.
+- The no-key screen.
+- All automated tests, with new ones for Gemini's endings and errors: cut off at the length limit, failed, empty, blocked, overloaded, over 20 MB.
+
+Google's live service was called only with no key and with a made-up key. Its docs say a bad key returns 401, but it returned 400 with `API_KEY_INVALID`; the app handles both. A real answer, including whether the model accepts `resolution: ultra_high` as documented, is still to be confirmed with a real key.
 
 ## Rerun
 Run the tests with Product > Test in Xcode. To see what the app sends, start `python3 Tools/stub_server.py verification/raw 8787`, then launch a Debug build with `MARGIN_TEST_KEY=test` and `MARGIN_TEST_BASE_URL=http://localhost:8787`.

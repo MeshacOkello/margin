@@ -108,7 +108,7 @@ struct AskPanel: View {
                 ForEach(StudyAction.allCases.filter { $0 != .explain }) { a in
                     Button { session.send(a.prompt) } label: { Label(a.rawValue, systemImage: a.icon) }.buttonStyle(.bordered)
                 }
-                Text("Only the circled image and your question are sent to Anthropic. The rest of the page isn't.")
+                Text("Only the circled image and your question are sent to Google. The rest of the page isn't.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,7 +116,7 @@ struct AskPanel: View {
         }
     }
 
-    private func errorRow(_ e: ClaudeClient.Failure) -> some View {
+    private func errorRow(_ e: GeminiClient.Failure) -> some View {
         HStack(alignment: .top) {
             Text(e.localizedDescription).font(.footnote)
             Spacer()
@@ -128,13 +128,13 @@ struct AskPanel: View {
 
     private var keyEntry: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(session.error.map { $0.localizedDescription } ?? "Add your Anthropic API key to get answers.").font(.footnote)
+            Text(session.error.map { $0.localizedDescription } ?? "Add your Gemini API key to get answers.").font(.footnote)
             HStack {
                 SecureField("API key", text: $key).textFieldStyle(.roundedBorder).accessibilityIdentifier("api-key")
                 if AskSettings.key != nil { Button("Cancel") { session.needsKey = false; key = "" } }
                 Button("Save") { session.saveKey(key); key = "" }.buttonStyle(.borderedProminent).disabled(key.isEmpty)
             }
-            Text("Kept in this iPad's Keychain.").font(.caption).foregroundStyle(.secondary)
+            Text("Create one at aistudio.google.com. It's kept in this iPad's Keychain. With an unpaid key, Google may use what you send to improve its products, and people may review it.").font(.caption).foregroundStyle(.secondary)
         }
         .padding(14)
         .background(Color(Theme.accent).opacity(0.08))

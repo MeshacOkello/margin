@@ -5,7 +5,7 @@ import UIKit
 /// Inputs are the document model and the lasso, both in page space. There is deliberately no parameter for
 /// zoom, scroll offset or screen scale, so the same lasso always yields the same bytes.
 enum SelectionCapture {
-    /// Claude's high-resolution vision ceiling.
+    /// Enough for a full page of small print, and well under the API's request size limit.
     static let maxEdge: CGFloat = 2576
     static let maxPixels: CGFloat = 3_750_000
     /// Density cap, in pixels across a full page width, so a tiny circled symbol is sharp without being absurd.

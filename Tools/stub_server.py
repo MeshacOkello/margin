@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local stand-in for the Messages API, for verifying what Margin sends. NOT an AI.
+"""Local stand-in for the Gemini Interactions API, for verifying what Margin sends. NOT an AI.
 
 Saves every request's image and JSON under verification/raw/, checks the request shape, and streams a canned reply
 that says it is a stub.    usage: stub_server.py [outdir] [port]
@@ -42,44 +42,44 @@ class H(BaseHTTPRequestHandler):
         if code and code != "drop":
             self.send_response(int(code)); self.send_header("content-type", "application/json"); self.end_headers()
             self.wfile.write(json.dumps({"type": "error", "error": {"type": "x", "message": "simulated"}}).encode()); return
-        imgs = [b for m in body["messages"] if isinstance(m["content"], list) for b in m["content"] if b.get("type") == "image"]
-        pngs = [base64.b64decode(b["source"]["data"]) for b in imgs]
+        imgs = [b for m in body["input"] for b in m.get("content", []) if b.get("type") == "image"]
+        pngs = [base64.b64decode(b["data"]) for b in imgs]
         shas = [hashlib.sha256(p).hexdigest()[:16] for p in pngs]
         for k, (p, d) in enumerate(zip(pngs, shas)):
             open(f"{OUT}/{N[0]:02d}-{k}-{d}.png", "wb").write(p)
         w, h = struct.unpack(">II", pngs[-1][16:24])
         sha = " ".join(shas)
         slim = json.loads(json.dumps(body))
-        for m in slim["messages"]:
-            if isinstance(m["content"], list):
-                for b in m["content"]:
-                    if b.get("type") == "image":
-                        d = base64.b64decode(b["source"]["data"])
-                        b["source"]["data"] = f"<{len(d)} bytes sha {hashlib.sha256(d).hexdigest()[:16]}>"
-        slim["_headers"] = {k: self.headers.get(k) for k in ("anthropic-version", "anthropic-beta", "content-type")}
+        for m in slim["input"]:
+            for b in m.get("content", []):
+                if b.get("type") == "image":
+                    d = base64.b64decode(b["data"])
+                    b["data"] = f"<{len(d)} bytes sha {hashlib.sha256(d).hexdigest()[:16]}>"
+        slim["_path"] = self.path
+        slim["_headers"] = {k: self.headers.get(k) for k in ("api-revision", "content-type")}
         json.dump(slim, open(f"{OUT}/{N[0]:02d}.json", "w"), indent=1)
-        users = sum(m["role"] == "user" for m in body["messages"])
-        print(f"#{N[0]} {w}x{h} sha={sha} images={len(imgs)} msgs={[m['role'] for m in body['messages']]}", flush=True)
+        users = sum(m["type"] == "user_input" for m in body["input"])
+        print(f"#{N[0]} {w}x{h} sha={sha} images={len(imgs)} steps={[m['type'] for m in body['input']]}", flush=True)
 
         self.send_response(200); self.send_header("content-type", "text/event-stream"); self.end_headers()
 
         def ev(o):
-            self.wfile.write(f"event: {o['type']}\ndata: {json.dumps(o)}\n\n".encode()); self.wfile.flush()
+            self.wfile.write(f"event: {o['event_type']}\ndata: {json.dumps(o)}\n\n".encode()); self.wfile.flush()
         try:
-            ev({"type": "message_start", "message": {"id": "msg_stub", "type": "message", "role": "assistant", "content": []}})
-            ev({"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": "", "signature": ""}})
-            ev({"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": f"stub-sig-{N[0]}"}})
-            ev({"type": "content_block_stop", "index": 0})
-            ev({"type": "content_block_start", "index": 1, "content_block": {"type": "text", "text": ""}})
+            ev({"event_type": "interaction.created", "interaction": {"id": "", "status": "in_progress", "object": "interaction"}})
+            ev({"event_type": "step.start", "index": 0, "step": {"type": "thought"}})
+            ev({"event_type": "step.delta", "index": 0, "delta": {"type": "thought_signature", "signature": f"stub-sig-{N[0]}"}})
+            ev({"event_type": "step.stop", "index": 0})
+            ev({"event_type": "step.start", "index": 1, "step": {"type": "model_output"}})
             text = REPLY.format(w=w, h=h, n=users, s="" if users == 1 else "s")
             for k, i in enumerate(range(0, len(text), 12)):
                 if code == "drop" and k == 10:
                     return
-                ev({"type": "content_block_delta", "index": 1, "delta": {"type": "text_delta", "text": text[i:i + 12]}})
+                ev({"event_type": "step.delta", "index": 1, "delta": {"type": "text", "text": text[i:i + 12]}})
                 time.sleep(0.015)
-            ev({"type": "content_block_stop", "index": 1})
-            ev({"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}})
-            ev({"type": "message_stop"})
+            ev({"event_type": "step.stop", "index": 1})
+            ev({"event_type": "interaction.completed", "interaction": {"id": "", "status": "completed"}})
+            self.wfile.write(b"event: done\ndata: [DONE]\n\n")
         except BrokenPipeError:
             print(f"#{N[0]} client closed stream", flush=True)
 
